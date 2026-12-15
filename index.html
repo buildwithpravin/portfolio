@@ -26,6 +26,10 @@
     <div class="brand">
       <span class="logo-dot"></span>
       <h1>Portfolio Terminal</h1>
+      <nav style="display:flex; gap:0.5rem; margin-left:1rem;">
+        <a href="index.html" style="text-decoration:none; font-size:0.85rem; font-weight:600; color:#fff; background:var(--accent); padding:0.4rem 0.75rem; border-radius:6px;">Portfolio</a>
+        <a href="benchmarks.html" style="text-decoration:none; font-size:0.85rem; font-weight:600; color:var(--muted); padding:0.4rem 0.75rem; border-radius:6px; border:1px solid var(--border);">Benchmarks</a>
+      </nav>
     </div>
     <div class="controls">
       <input type="text" id="search-input" placeholder="Filter symbol or sector..." />
@@ -79,12 +83,56 @@
       </div>
     </section>
 
-    <!-- Holdings Table -->
+    <!-- Holdings Table & Add/Remove Controls -->
     <section class="card table-card">
       <div class="card-header">
         <h3>Holdings</h3>
-        <span class="status-text" id="last-updated">Syncing...</span>
+        <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+          <button id="reset-local-btn" class="btn-secondary" title="Clear local additions/removals and reload sheet">Reset Local Edits</button>
+          <span class="status-text" id="last-updated">Syncing...</span>
+        </div>
       </div>
+
+      <!-- Add Holding Form -->
+      <form id="add-holding-form" class="holding-form add-holding-panel">
+        <div class="field-group">
+          <label for="inp-symbol">Symbol *</label>
+          <input type="text" id="inp-symbol" placeholder="e.g. HDFCBANK" required />
+        </div>
+        <div class="field-group">
+          <label for="inp-name">Name</label>
+          <input type="text" id="inp-name" placeholder="e.g. HDFC Bank" />
+        </div>
+        <div class="field-group">
+          <label for="inp-exchange">Exchange</label>
+          <input type="text" id="inp-exchange" value="NSE" />
+        </div>
+        <div class="field-group">
+          <label for="inp-sector">Sector</label>
+          <input type="text" id="inp-sector" placeholder="e.g. Financials" value="Other" />
+        </div>
+        <div class="field-group">
+          <label for="inp-qty">Qty *</label>
+          <input type="number" id="inp-qty" step="any" min="0.0001" placeholder="10" required />
+        </div>
+        <div class="field-group">
+          <label for="inp-avg">Avg Cost *</label>
+          <input type="number" id="inp-avg" step="any" min="0" placeholder="1650.00" required />
+        </div>
+        <div class="field-group">
+          <label for="inp-price">Last Price *</label>
+          <input type="number" id="inp-price" step="any" min="0" placeholder="1725.00" required />
+        </div>
+        <div class="field-group">
+          <label for="inp-chg">Day Chg %</label>
+          <input type="number" id="inp-chg" step="any" value="0" />
+        </div>
+        <div class="field-group">
+          <label>&nbsp;</label>
+          <button type="submit" class="btn-primary">+ Add Holding</button>
+        </div>
+      </form>
+
       <div class="table-responsive">
         <table id="holdings-table">
           <thead>
@@ -97,6 +145,7 @@
               <th class="num" data-sort="ChangePct">Day Chg % ⇅</th>
               <th class="num" data-sort="MarketValue">Market Value ⇅</th>
               <th class="num" data-sort="TotalReturnPct">Total Return ⇅</th>
+              <th class="num">Action</th>
             </tr>
           </thead>
           <tbody id="holdings-body">
