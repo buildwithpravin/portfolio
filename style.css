@@ -255,3 +255,63 @@ body.privacy-mode .sensitive {
   filter: blur(6px);
   user-select: none;
 }
+
+
+/* Add Holding Form & Action Buttons */
+.add-holding-panel {
+  margin-bottom: 1rem;
+}
+
+.holding-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0.65rem;
+  align-items: end;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.field-group label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.btn-primary:hover {
+  opacity: 0.92;
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--text);
+}
+
+.btn-danger-sm {
+  background: var(--neg-bg);
+  color: var(--neg);
+  border: 1px solid transparent;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.76rem;
+  border-radius: 5px;
+}
+
+.btn-danger-sm:hover {
+  border-color: var(--neg);
+}
+
+.action-cell {
+  text-align: right;
+  white-space: nowrap;
+}
