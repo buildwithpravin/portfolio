@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portfolio Terminal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <!-- Top Market Ticker Tape -->
+  <div class="ticker-wrap">
+    <div class="ticker" id="ticker-tape">
+      <div class="ticker-item">NIFTY 50 <span class="pos">+0.64%</span></div>
+      <div class="ticker-item">SENSEX <span class="pos">+0.58%</span></div>
+      <div class="ticker-item">S&P 500 <span class="neg">-0.21%</span></div>
+      <div class="ticker-item">GOLD (MCX) <span class="pos">+0.92%</span></div>
+      <div class="ticker-item">USD/INR <span class="neutral">84.85</span></div>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo-dot"></span>
+      <h1>Portfolio Terminal</h1>
+    </div>
+    <div class="controls">
+      <input type="text" id="search-input" placeholder="Filter symbol or sector..." />
+      <button id="privacy-toggle" title="Mask exact currency values">Hide ₹/$ Values</button>
+      <button id="theme-toggle" title="Switch Theme">Dark Mode</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI Summary Strip -->
+    <section class="kpi-grid">
+      <div class="card kpi-card">
+        <span class="label">Total Market Value</span>
+        <h2 class="value sensitive" id="kpi-value">—</h2>
+        <span class="subtext" id="kpi-invested">Invested: —</span>
+      </div>
+      <div class="card kpi-card">
+        <span class="label">Day's Gain / Loss</span>
+        <h2 class="value sensitive" id="kpi-day">—</h2>
+        <span class="badge" id="kpi-day-pct">0.00%</span>
+      </div>
+      <div class="card kpi-card">
+        <span class="label">Total Return</span>
+        <h2 class="value sensitive" id="kpi-total">—</h2>
+        <span class="badge" id="kpi-total-pct">0.00%</span>
+      </div>
+      <div class="card kpi-card">
+        <span class="label">Top Performer (Today)</span>
+        <h2 class="value" id="kpi-top-ticker">—</h2>
+        <span class="badge pos" id="kpi-top-pct">+0.00%</span>
+      </div>
+    </section>
+
+    <!-- Charts Section -->
+    <section class="charts-grid">
+      <div class="card chart-card">
+        <div class="card-header">
+          <h3>Holdings Valuation Breakdown</h3>
+        </div>
+        <div class="canvas-wrapper">
+          <canvas id="barChart"></canvas>
+        </div>
+      </div>
+      <div class="card chart-card">
+        <div class="card-header">
+          <h3>Sector Allocation (%)</h3>
+        </div>
+        <div class="canvas-wrapper">
+          <canvas id="sectorChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Holdings Table -->
+    <section class="card table-card">
+      <div class="card-header">
+        <h3>Holdings</h3>
+        <span class="status-text" id="last-updated">Syncing...</span>
+      </div>
+      <div class="table-responsive">
+        <table id="holdings-table">
+          <thead>
+            <tr>
+              <th data-sort="Symbol">Symbol ⇅</th>
+              <th data-sort="Sector">Sector ⇅</th>
+              <th class="num" data-sort="Qty">Qty ⇅</th>
+              <th class="num" data-sort="AvgCost">Avg Cost ⇅</th>
+              <th class="num" data-sort="Price">Last Price ⇅</th>
+              <th class="num" data-sort="ChangePct">Day Chg % ⇅</th>
+              <th class="num" data-sort="MarketValue">Market Value ⇅</th>
+              <th class="num" data-sort="TotalReturnPct">Total Return ⇅</th>
+            </tr>
+          </thead>
+          <tbody id="holdings-body">
+            <!-- Populated by app.js -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
