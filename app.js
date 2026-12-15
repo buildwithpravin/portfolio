@@ -1,37 +1,24 @@
-// FINNHUB LIVE QUOTE INTEGRATION FOR PORTFOLIO TERMINAL
-// Stores your Finnhub API key locally in the browser (never hardcoded into public GitHub files)
-const FINNHUB_KEY_STORAGE = "finnhub_api_key";
-const FINNHUB_BASE_URL = "https://finnhub.io/api/v1";
-
-// Optional: Keep your published Google Sheet CSV URL for quantities, cost basis & fallback prices
+// LIVE PUBLISHED GOOGLE SHEET CSV URLS
 const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQyIrrZYOhk-JbYMa6eitihAuAqVkajeGNPiMXTOdRDfJCxM6JZg5FdgaA9CB3KHCO3Vsc7tlZofeZh/pub?output=csv";
+const BENCHMARK_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQBRcSvQI6Y6JohxMBONITtVG_8YT8L226sJBqe6GAY8Uv2ADYNjB7j2XvOBC6wBSobPDlHzUtox0kW/pub?output=csv";
+
+// Local edits storage keys (since GitHub Pages is static, browser localStorage saves runtime add/remove changes)
+const LOCAL_OVERRIDES_KEY = "portfolio_local_holdings_v1";
 const REFRESH_INTERVAL_MS = 120000; // 2 minutes
 
-// Fallback sample holdings if SHEET_CSV_URL is not used
-const SAMPLE_CSV = `Symbol,Name,Exchange,Qty,AvgCost,Price,ChangePct,Sector,FinnhubSymbol
-AAPL,Apple Inc.,US,10,195.00,0,0,Tech,AAPL
-MSFT,Microsoft Corp.,US,8,415.00,0,0,Tech,MSFT
-RELIANCE,Reliance Industries,NSE,15,1280.00,1345.50,1.15,Energy,
-ICICIGI,ICICI Lombard,NSE,20,1850.00,1980.00,0.85,Financials,`;
+// Fallback sample data used if SHEET_CSV_URL is empty or fails to load
+const SAMPLE_CSV = `Symbol,Name,Exchange,Qty,AvgCost,Price,ChangePct,Sector
+RELIANCE,Reliance Industries,NSE,15,1280.00,1345.50,1.15,Energy
+ICICIGI,ICICI Lombard General Insurance,NSE,20,1850.00,1980.00,0.85,Financials
+TCS,Tata Consultancy Services,NSE,10,3820.00,4110.25,-0.42,IT
+INFY,Infosys Ltd,NSE,25,1620.00,1890.00,1.40,IT
+GOLDBEES,Nippon India ETF Gold BeES,NSE,150,58.50,64.20,0.62,Commodities`;
 
 let holdings = [];
 let sortField = "MarketValue";
 let sortAsc = false;
 let barChartInstance = null;
 let sectorChartInstance = null;
-
-function getApiKey() {
-  return (localStorage.getItem(FINNHUB_KEY_STORAGE) || "").trim();
-}
-
-function setApiKey(key) {
-  const cleaned = (key || "").trim();
-  if (cleaned) {
-    localStorage.setItem(FINNHUB_KEY_STORAGE, cleaned);
-  } else {
-    localStorage.removeItem(FINNHUB_KEY_STORAGE);
-  }
-}
 
 function splitCSVLine(line) {
   const result = [];
@@ -53,15 +40,15 @@ function splitCSVLine(line) {
 }
 
 function cleanNumber(val) {
-  if (!val) return 0;
+  if (val === undefined || val === null || val === "") return 0;
   return parseFloat(String(val).replace(/,/g, "").replace(/%/g, "")) || 0;
 }
 
-function computeRowMetrics(row) {
-  const qty = cleanNumber(row.Qty);
-  const avgCost = cleanNumber(row.AvgCost);
-  const price = cleanNumber(row.Price);
-  const changePct = cleanNumber(row.ChangePct);
+function computeRowMetrics(raw) {
+  const qty = cleanNumber(raw.Qty);
+  const avgCost = cleanNumber(raw.AvgCost);
+  const price = cleanNumber(raw.Price);
+  const changePct = cleanNumber(raw.ChangePct);
 
   const invested = qty * avgCost;
   const marketValue = qty * price;
@@ -71,7 +58,11 @@ function computeRowMetrics(row) {
   const dayGain = (price - prevClose) * qty;
 
   return {
-    ...row,
+    id: raw.id || `${(raw.Exchange || "NSE").toUpperCase()}:${(raw.Symbol || "").toUpperCase()}:${Math.random().toString(36).slice(2, 7)}`,
+    Symbol: (raw.Symbol || "").trim().toUpperCase(),
+    Name: (raw.Name || raw.Symbol || "").trim(),
+    Exchange: (raw.Exchange || "NSE").trim().toUpperCase(),
+    Sector: (raw.Sector || "Other").trim() || "Other",
     Qty: qty,
     AvgCost: avgCost,
     Price: price,
@@ -87,80 +78,75 @@ function computeRowMetrics(row) {
 function parseCSV(csvText) {
   const lines = csvText.trim().split(/\r?\n/).filter(l => l.trim().length > 0);
   const headers = splitCSVLine(lines[0]);
-  return lines.slice(1).map(line => {
+  return lines.slice(1).map((line, idx) => {
     const values = splitCSVLine(line);
     const obj = {};
     headers.forEach((h, i) => obj[h] = values[i]);
-
-    // Map FinnhubSymbol if provided; for US rows without FinnhubSymbol, fall back to Symbol
-    const explicitFH = (obj.FinnhubSymbol || "").trim();
-    const exchange = (obj.Exchange || "NSE").trim();
-    const fhSymbol = explicitFH || (exchange.toUpperCase() === "US" ? (obj.Symbol || "").trim() : "");
-
     return computeRowMetrics({
-      Symbol: obj.Symbol || "",
-      Name: obj.Name || obj.Symbol || "",
-      Exchange: exchange,
-      Sector: obj.Sector || "Other",
-      Qty: obj.Qty,
-      AvgCost: obj.AvgCost,
-      Price: obj.Price,
-      ChangePct: obj.ChangePct,
-      FinnhubSymbol: fhSymbol
+      id: `sheet-${idx}-${(obj.Symbol || "").toUpperCase()}`,
+      ...obj
     });
   }).filter(item => item.Symbol);
 }
 
-// Fetch live quote from Finnhub /api/v1/quote?symbol=...&token=...
-async function fetchFinnhubQuote(symbol, apiKey) {
-  const url = `${FINNHUB_BASE_URL}/quote?symbol=${encodeURIComponent(symbol)}&token=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, { cache: "no-store" });
-  if (res.status === 429) {
-    throw new Error("Finnhub rate limit (429) reached. Wait a moment and try again.");
+// Load local overrides { added: [...], removedIds: [...] }
+function loadLocalOverrides() {
+  try {
+    const raw = localStorage.getItem(LOCAL_OVERRIDES_KEY);
+    if (!raw) return { added: [], removedIds: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      added: Array.isArray(parsed.added) ? parsed.added.map(computeRowMetrics) : [],
+      removedIds: Array.isArray(parsed.removedIds) ? parsed.removedIds : []
+    };
+  } catch (e) {
+    console.warn("Failed to read local overrides", e);
+    return { added: [], removedIds: [] };
   }
-  const data = await res.json();
-  if (!data || typeof data.c !== "number" || data.c === 0) {
-    return null;
-  }
-  const price = data.c;
-  const changePct = typeof data.dp === "number"
-    ? data.dp
-    : (data.pc ? ((price - data.pc) / data.pc) * 100 : 0);
-
-  return { price, changePct };
 }
 
-async function enrichWithFinnhub(rows) {
-  const apiKey = getApiKey();
-  if (!apiKey) return { rows, updatedCount: 0, skippedNoKey: true };
+function saveLocalOverrides(overrides) {
+  localStorage.setItem(LOCAL_OVERRIDES_KEY, JSON.stringify(overrides));
+}
 
-  let updatedCount = 0;
-  const updatedRows = [];
+function mergeWithLocalOverrides(baseRows) {
+  const overrides = loadLocalOverrides();
+  const removedSet = new Set(overrides.removedIds);
+  const filteredBase = baseRows.filter(row => !removedSet.has(row.id));
+  const addedRows = overrides.added
+    .filter(row => !removedSet.has(row.id))
+    .map(computeRowMetrics);
+  return [...filteredBase, ...addedRows];
+}
 
-  for (const row of rows) {
-    if (!row.FinnhubSymbol) {
-      updatedRows.push(row);
-      continue;
-    }
-    try {
-      const quote = await fetchFinnhubQuote(row.FinnhubSymbol, apiKey);
-      if (quote) {
-        updatedCount += 1;
-        updatedRows.push(computeRowMetrics({
-          ...row,
-          Price: quote.price,
-          ChangePct: quote.changePct
-        }));
-      } else {
-        updatedRows.push(row);
-      }
-    } catch (err) {
-      console.warn(`Finnhub quote failed for ${row.FinnhubSymbol}:`, err);
-      updatedRows.push(row);
-    }
+function addHolding(newInput) {
+  const row = computeRowMetrics({
+    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    ...newInput
+  });
+  if (!row.Symbol || row.Qty <= 0) return;
+
+  const overrides = loadLocalOverrides();
+  overrides.added.push(row);
+  saveLocalOverrides(overrides);
+  syncDashboardView();
+}
+
+function removeHolding(rowId) {
+  const overrides = loadLocalOverrides();
+  const wasAdded = overrides.added.some(item => item.id === rowId);
+  if (wasAdded) {
+    overrides.added = overrides.added.filter(item => item.id !== rowId);
+  } else if (!overrides.removedIds.includes(rowId)) {
+    overrides.removedIds.push(rowId);
   }
+  saveLocalOverrides(overrides);
+  syncDashboardView();
+}
 
-  return { rows: updatedRows, updatedCount, skippedNoKey: false };
+function resetLocalOverrides() {
+  localStorage.removeItem(LOCAL_OVERRIDES_KEY);
+  refreshAll();
 }
 
 function formatNum(num) {
@@ -198,6 +184,9 @@ function updateKPIs(data) {
     const topBadge = document.getElementById("kpi-top-pct");
     topBadge.textContent = `${top.ChangePct >= 0 ? "+" : ""}${top.ChangePct.toFixed(2)}%`;
     topBadge.className = `badge ${top.ChangePct >= 0 ? "pos" : "neg"}`;
+  } else {
+    document.getElementById("kpi-top-ticker").textContent = "—";
+    document.getElementById("kpi-top-pct").textContent = "0.00%";
   }
 }
 
@@ -213,6 +202,11 @@ function renderTable(data) {
     }
     return sortAsc ? valA - valB : valB - valA;
   });
+
+  if (sorted.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; color:var(--muted); padding:1.5rem;">No holdings match your current view. Add a holding above or reset local edits.</td></tr>`;
+    return;
+  }
 
   sorted.forEach(item => {
     const tr = document.createElement("tr");
@@ -234,8 +228,17 @@ function renderTable(data) {
         <span class="sensitive">${item.TotalReturn >= 0 ? "+" : ""}${formatNum(item.TotalReturn)}</span>
         <small>(${item.TotalReturnPct >= 0 ? "+" : ""}${item.TotalReturnPct.toFixed(2)}%)</small>
       </td>
+      <td class="action-cell">
+        <button type="button" class="btn-danger-sm remove-btn" data-id="${item.id}" title="Remove holding">Remove</button>
+      </td>
     `;
     tbody.appendChild(tr);
+  });
+
+  tbody.querySelectorAll(".remove-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      removeHolding(btn.dataset.id);
+    });
   });
 }
 
@@ -302,81 +305,106 @@ function renderCharts(data) {
   });
 }
 
+function syncDashboardView() {
+  updateKPIs(holdings);
+  const q = (document.getElementById("search-input").value || "").toLowerCase();
+  const filtered = q
+    ? holdings.filter(h =>
+        h.Symbol.toLowerCase().includes(q) ||
+        h.Name.toLowerCase().includes(q) ||
+        h.Sector.toLowerCase().includes(q)
+      )
+    : holdings;
+  renderTable(filtered);
+  renderCharts(holdings);
+}
+
 function appendCacheBuster(url) {
   const sep = url.includes("?") ? "&" : "?";
   return `${url}${sep}_t=${Date.now()}`;
 }
 
+async function loadBenchmarks() {
+  if (!BENCHMARK_CSV_URL) return;
+  try {
+    const res = await fetch(appendCacheBuster(BENCHMARK_CSV_URL), { cache: "no-store" });
+    const text = await res.text();
+    const lines = text.trim().split(/\r?\n/).filter(l => l.trim().length > 0).slice(1);
+    const tape = document.getElementById("ticker-tape");
+    tape.innerHTML = lines.map(line => {
+      const [label, priceRaw, chgRaw] = splitCSVLine(line);
+      const price = cleanNumber(priceRaw);
+      const pct = cleanNumber(chgRaw);
+      const cls = pct >= 0 ? "pos" : "neg";
+      return `<div class="ticker-item">${label} <strong>${formatNum(price)}</strong> <span class="${cls}">${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%</span></div>`;
+    }).join("");
+  } catch (e) {
+    console.error("Benchmark load failed", e);
+  }
+}
+
 async function refreshAll() {
   const statusEl = document.getElementById("last-updated");
-  statusEl.textContent = "Syncing Finnhub & sheet...";
+  statusEl.textContent = "Syncing...";
+  await loadBenchmarks();
   try {
     let csvData = SAMPLE_CSV;
     if (SHEET_CSV_URL) {
       const res = await fetch(appendCacheBuster(SHEET_CSV_URL), { cache: "no-store" });
       csvData = await res.text();
+      statusEl.textContent = `Live Sheet • ${new Date().toLocaleTimeString()}`;
+    } else {
+      statusEl.textContent = "Demo Mode (Add CSV URL in app.js)";
     }
     const baseRows = parseCSV(csvData);
-    const { rows, updatedCount, skippedNoKey } = await enrichWithFinnhub(baseRows);
-    holdings = rows;
-
-    updateKPIs(holdings);
-    const q = document.getElementById("search-input").value.toLowerCase();
-    const filtered = q
-      ? holdings.filter(h =>
-          h.Symbol.toLowerCase().includes(q) ||
-          h.Name.toLowerCase().includes(q) ||
-          h.Sector.toLowerCase().includes(q)
-        )
-      : holdings;
-    renderTable(filtered);
-    renderCharts(holdings);
-
-    const timeStr = new Date().toLocaleTimeString();
-    if (skippedNoKey) {
-      statusEl.textContent = `Sheet / Fallback • Set Finnhub Key • ${timeStr}`;
-    } else {
-      statusEl.textContent = `Finnhub (${updatedCount} live) • ${timeStr}`;
-    }
+    holdings = mergeWithLocalOverrides(baseRows);
+    syncDashboardView();
   } catch (err) {
-    statusEl.textContent = "Failed to refresh quotes";
+    statusEl.textContent = "Failed to load sheet data";
     console.error(err);
   }
 }
 
-function mountToolbarButtons() {
+function mountRefreshButton() {
   const controls = document.querySelector(".controls");
-  if (!controls) return;
-
-  if (!document.getElementById("refresh-btn")) {
-    const refreshBtn = document.createElement("button");
-    refreshBtn.id = "refresh-btn";
-    refreshBtn.title = "Refresh live quotes";
-    refreshBtn.textContent = "Refresh";
-    refreshBtn.addEventListener("click", refreshAll);
-    controls.insertBefore(refreshBtn, controls.firstChild);
-  }
-
-  if (!document.getElementById("finnhub-key-btn")) {
-    const keyBtn = document.createElement("button");
-    keyBtn.id = "finnhub-key-btn";
-    keyBtn.title = "Save or update Finnhub API key in browser storage";
-    keyBtn.textContent = getApiKey() ? "Finnhub Key ✓" : "Set Finnhub Key";
-    keyBtn.addEventListener("click", () => {
-      const current = getApiKey();
-      const entered = prompt(
-        "Enter your Finnhub API key (stored only in this browser's localStorage, leave blank to clear):",
-        current
-      );
-      if (entered !== null) {
-        setApiKey(entered);
-        keyBtn.textContent = getApiKey() ? "Finnhub Key ✓" : "Set Finnhub Key";
-        refreshAll();
-      }
-    });
-    controls.insertBefore(keyBtn, controls.firstChild);
-  }
+  if (!controls || document.getElementById("refresh-btn")) return;
+  const btn = document.createElement("button");
+  btn.id = "refresh-btn";
+  btn.title = "Fetch latest prices from Google Sheets";
+  btn.textContent = "Refresh";
+  btn.addEventListener("click", refreshAll);
+  controls.insertBefore(btn, controls.firstChild);
 }
+
+document.getElementById("add-holding-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const symbol = document.getElementById("inp-symbol").value;
+  const name = document.getElementById("inp-name").value;
+  const exchange = document.getElementById("inp-exchange").value;
+  const sector = document.getElementById("inp-sector").value;
+  const qty = document.getElementById("inp-qty").value;
+  const avgCost = document.getElementById("inp-avg").value;
+  const price = document.getElementById("inp-price").value;
+  const changePct = document.getElementById("inp-chg").value;
+
+  addHolding({
+    Symbol: symbol,
+    Name: name,
+    Exchange: exchange,
+    Sector: sector,
+    Qty: qty,
+    AvgCost: avgCost,
+    Price: price,
+    ChangePct: changePct
+  });
+
+  e.target.reset();
+  document.getElementById("inp-exchange").value = "NSE";
+  document.getElementById("inp-sector").value = "Other";
+  document.getElementById("inp-chg").value = "0";
+});
+
+document.getElementById("reset-local-btn").addEventListener("click", resetLocalOverrides);
 
 document.getElementById("search-input").addEventListener("input", (e) => {
   const q = e.target.value.toLowerCase();
@@ -414,6 +442,6 @@ document.getElementById("theme-toggle").addEventListener("click", (e) => {
   renderCharts(holdings);
 });
 
-mountToolbarButtons();
+mountRefreshButton();
 refreshAll();
 setInterval(refreshAll, REFRESH_INTERVAL_MS);
