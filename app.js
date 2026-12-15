@@ -1,7 +1,8 @@
-// REPLACE THIS WITH YOUR PUBLISHED GOOGLE SHEET CSV URL
-const SHEET_CSV_URL = "";
+// LIVE PUBLISHED GOOGLE SHEET CSV URLS
+const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQyIrrZYOhk-JbYMa6eitihAuAqVkajeGNPiMXTOdRDfJCxM6JZg5FdgaA9CB3KHCO3Vsc7tlZofeZh/pub?output=csv";
+const BENCHMARK_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQBRcSvQI6Y6JohxMBONITtVG_8YT8L226sJBqe6GAY8Uv2ADYNjB7j2XvOBC6wBSobPDlHzUtox0kW/pub?output=csv";
 
-// Fallback sample data used if SHEET_CSV_URL is empty
+// Fallback sample data used if SHEET_CSV_URL fails to load
 const SAMPLE_CSV = `Symbol,Name,Exchange,Qty,AvgCost,Price,ChangePct,Sector
 RELIANCE,Reliance Industries,NSE,15,1280.00,1345.50,1.15,Energy
 ICICIGI,ICICI Lombard General Insurance,NSE,20,1850.00,1980.00,0.85,Financials
@@ -15,19 +16,43 @@ let sortAsc = false;
 let barChartInstance = null;
 let sectorChartInstance = null;
 
-// Parse CSV text cleanly
+// Handles quoted values (e.g., numbers formatted with commas like "24,680.50")
+function splitCSVLine(line) {
+  const result = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+    } else if (ch === "," && !inQuotes) {
+      result.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function cleanNumber(val) {
+  if (!val) return 0;
+  return parseFloat(String(val).replace(/,/g, "").replace(/%/g, "")) || 0;
+}
+
 function parseCSV(csvText) {
-  const lines = csvText.trim().split(/\r?\n/);
-  const headers = lines[0].split(",").map(h => h.trim());
+  const lines = csvText.trim().split(/\r?\n/).filter(l => l.trim().length > 0);
+  const headers = splitCSVLine(lines[0]);
   return lines.slice(1).map(line => {
-    const values = line.split(",").map(v => v.trim());
+    const values = splitCSVLine(line);
     const obj = {};
     headers.forEach((h, i) => obj[h] = values[i]);
 
-    const qty = parseFloat(obj.Qty) || 0;
-    const avgCost = parseFloat(obj.AvgCost) || 0;
-    const price = parseFloat(obj.Price) || 0;
-    const changePct = parseFloat(obj.ChangePct) || 0;
+    const qty = cleanNumber(obj.Qty);
+    const avgCost = cleanNumber(obj.AvgCost);
+    const price = cleanNumber(obj.Price);
+    const changePct = cleanNumber(obj.ChangePct);
 
     const invested = qty * avgCost;
     const marketValue = qty * price;
@@ -37,8 +62,8 @@ function parseCSV(csvText) {
     const dayGain = (price - prevClose) * qty;
 
     return {
-      Symbol: obj.Symbol,
-      Name: obj.Name || obj.Symbol,
+      Symbol: obj.Symbol || "",
+      Name: obj.Name || obj.Symbol || "",
       Exchange: obj.Exchange || "NSE",
       Sector: obj.Sector || "Other",
       Qty: qty,
@@ -51,7 +76,7 @@ function parseCSV(csvText) {
       TotalReturnPct: totalReturnPct,
       DayGain: dayGain
     };
-  });
+  }).filter(item => item.Symbol);
 }
 
 function formatNum(num) {
@@ -64,7 +89,8 @@ function updateKPIs(data) {
   const totalDayGain = data.reduce((acc, s) => acc + s.DayGain, 0);
   const totalReturn = totalValue - totalInvested;
 
-  const dayPct = totalValue > 0 ? (totalDayGain / (totalValue - totalDayGain)) * 100 : 0;
+  const dayBase = totalValue - totalDayGain;
+  const dayPct = dayBase > 0 ? (totalDayGain / dayBase) * 100 : 0;
   const totalPct = totalInvested > 0 ? (totalReturn / totalInvested) * 100 : 0;
 
   document.getElementById("kpi-value").textContent = formatNum(totalValue);
@@ -133,7 +159,6 @@ function renderCharts(data) {
   const isDark = document.body.classList.contains("dark");
   const textColor = isDark ? "#9ca3af" : "#64748b";
 
-  // 1. Bar Chart: Market Value vs Invested by Stock
   const barCtx = document.getElementById("barChart").getContext("2d");
   if (barChartInstance) barChartInstance.destroy();
   barChartInstance = new Chart(barCtx, {
@@ -166,7 +191,6 @@ function renderCharts(data) {
     }
   });
 
-  // 2. Doughnut Chart: Sector Allocation
   const sectorTotals = {};
   data.forEach(d => {
     sectorTotals[d.Sector] = (sectorTotals[d.Sector] || 0) + d.MarketValue;
@@ -194,7 +218,27 @@ function renderCharts(data) {
   });
 }
 
+async function loadBenchmarks() {
+  if (!BENCHMARK_CSV_URL) return;
+  try {
+    const res = await fetch(BENCHMARK_CSV_URL);
+    const text = await res.text();
+    const lines = text.trim().split(/\r?\n/).filter(l => l.trim().length > 0).slice(1);
+    const tape = document.getElementById("ticker-tape");
+    tape.innerHTML = lines.map(line => {
+      const [label, priceRaw, chgRaw] = splitCSVLine(line);
+      const price = cleanNumber(priceRaw);
+      const pct = cleanNumber(chgRaw);
+      const cls = pct >= 0 ? "pos" : "neg";
+      return `<div class="ticker-item">${label} <strong>${formatNum(price)}</strong> <span class="${cls}">${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%</span></div>`;
+    }).join("");
+  } catch (e) {
+    console.error("Benchmark load failed", e);
+  }
+}
+
 async function init() {
+  loadBenchmarks();
   try {
     let csvData = SAMPLE_CSV;
     if (SHEET_CSV_URL) {
@@ -214,7 +258,6 @@ async function init() {
   }
 }
 
-// Event Listeners
 document.getElementById("search-input").addEventListener("input", (e) => {
   const q = e.target.value.toLowerCase();
   const filtered = holdings.filter(h =>
